@@ -34,3 +34,6 @@ examples/*/dist/*.json
 examples/*/dist/*.png
 /tests/dist/
 examples/todomvc/todos-silky.json
+nimble.develop
+nimble.paths
+nimbledeps

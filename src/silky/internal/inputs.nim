@@ -7,6 +7,8 @@ when defined(silkyTesting):
   import silky/testwindow
 else:
   import windy
+  from windy/common import
+    TextInputState, TextInputEdit, TextEditAction
 
 const MaxPendingEvents = 65_536
 
