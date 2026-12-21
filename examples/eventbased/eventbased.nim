@@ -6,11 +6,10 @@
 ## press, a resize, an async event). This example switches Silky to
 ## OnDemandRender mode and drives the frame callback from the main loop
 ## using `sk.needsFrame(window)` / `sk.nextFrameDelay(window)`, so
-## drawing - and the "redrawn" print below - only happens when a frame
+## drawing only happens when a frame
 ## is really due.
 ##
 ## It keeps the basic window controls and adds:
-##   * prints "redrawn" every time a frame is drawn,
 ##   * counts total redraws and redraws per second, shown in the GUI,
 ##   * an async event that sleeps a random number of microseconds and
 ##     advances the progress bar, then asks for a redraw via
@@ -137,7 +136,6 @@ proc returnTest() =
 # simulated) frames are pumped directly and the host loop is skipped.
 # ---------------------------------------------------------------------------
 proc frameProc() =
-  echo "redrawn"
   noteRedraw()
   if progress > 100.0:
     progress = 0.0
@@ -275,10 +273,12 @@ when not defined(silkyTesting):
 # ---------------------------------------------------------------------------
 while not window.closeRequested:
   pollEvents()
+
   let now = epochTime()
   if now >= nextAsyncEvent:
     nextAsyncEvent = now + rand(100..1000).float64 / 1000.0
     asyncEvent()
+  
   if sk.needsFrame(window):
     frameProc()
   else:
