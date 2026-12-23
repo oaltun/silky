@@ -327,6 +327,38 @@ proc frameProc() =
   sk.clearScreen(rgbx(30, 30, 30, 255))
 
   ui:
+    menuBar:
+      menu "File":
+        menuItem "Refresh":
+          refreshStatus()
+        menuItem "Quit":
+          window.closeRequested = true
+      menu "Git":
+        menuItem "Stage All":
+          for _, child in unstagedTree.children.pairs:
+            stageDirectory(child)
+        menuItem "Unstage All":
+          for _, child in stagedTree.children.pairs:
+            unstageDirectory(child)
+      menu "View":
+        menuItem "Expand All":
+          proc expandAll(node: RepoNode) =
+            node.expanded = true
+            for _, child in node.children.pairs:
+              expandAll(child)
+          expandAll(stagedTree)
+          expandAll(unstagedTree)
+        menuItem "Collapse All":
+          proc collapseAll(node: RepoNode) =
+            node.expanded = false
+            for _, child in node.children.pairs:
+              collapseAll(child)
+          collapseAll(stagedTree)
+          collapseAll(unstagedTree)
+      menu "Help":
+        menuItem "About":
+          echo "dirgit - Directory-based Git GUI"
+
     renderActionBar(sk, window)
 
     group("main-content"):
