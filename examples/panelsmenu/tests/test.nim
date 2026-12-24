@@ -23,12 +23,12 @@ proc resetState() =
   ## Resets layout, progress, menu log, and redraw counters to initial values,
   ## and clears any menu/input state leaked by a previous test.
   initRootArea()
-  progress = 0.0
-  menuActionLog.setLen(0)
-  for key in menuCounts.keys:
-    menuCounts[key] = 0
-  redrawTotal = 0
-  redrawsThisSecond = 0
+  renderState.setProgress(0.0)
+  renderState.getMenuActionLog().setLen(0)
+  for key in renderState.getMenuCounts().keys:
+    renderState.getMenuCounts()[key] = 0
+  renderState.setRedrawTotal(0)
+  renderState.setRedrawsThisSecond(0)
   menuState.openPath.setLen(0)
   # Clear any held button/key and reposition the mouse so each test starts clean.
   for b in Button:
@@ -96,22 +96,56 @@ suite "Merged app - event-driven rendering":
   setup:
     resetState()
     pump(5)
+    renderState.setRedrawTotal(0)
+    renderState.setRedrawsThisSecond(0)
 
   test "starts in OnDemandRender mode":
     check sk.renderMode == OnDemandRender
 
+  test "redraws per second stay low when idle":
+    # From a clean idle state (no pending frames, no input), the main loop
+    # should not draw: needsFrame false and counters stay 0.
+    check not sk.needsFrame(window)
+    check renderState.getRedrawsThisSecond() == 0
+
+  test "unchanged setters do not schedule a redraw":
+    # The draw loop calls these setters every frame with unchanged values.
+    # With change detection they must not request a frame (so the idle app
+    # does not redraw continuously).
+    check renderState.getShowDropHighlight() == false
+    check renderState.getMaybeDragStartPos() == vec2(0, 0)
+    check renderState.getMaybeDragPanel() == nil
+    # Simulate the per-frame unchanged setter calls the draw loop makes.
+    let before = renderState.getRedrawTotal()
+    for _ in 0 ..< 100:
+      renderState.setShowDropHighlight(false)       # unchanged
+      renderState.setMaybeDragStartPos(vec2(0, 0))   # unchanged
+      renderState.setMaybeDragPanel(nil)             # unchanged
+    # No frame was requested, so nothing was drawn and no new frame is pending.
+    check renderState.getRedrawTotal() == before
+    check not sk.needsFrame(window)
+
+  test "changed setter schedules a redraw":
+    renderState.setShowDropHighlight(false)       # ensure unchanged false
+    check not sk.needsFrame(window)
+    let before = renderState.getRedrawTotal()
+    renderState.setShowDropHighlight(true)        # changed -> requests frame
+    check sk.needsFrame(window)
+    window.onFrame()                              # draw the requested frame
+    check renderState.getRedrawTotal() > before
+
   test "input causes a redraw":
-    let before = redrawTotal
+    let before = renderState.getRedrawTotal()
     window.moveMouse(10, 10)
     window.onFrame()
-    check redrawTotal > before
+    check renderState.getRedrawTotal() > before
 
   test "async progress event requests a redraw":
-    let before = redrawTotal
-    progress = 0.0
+    let before = renderState.getRedrawTotal()
+    renderState.setProgress(0.0)
     asyncEvent()
-    check progress == 0.01
-    check redrawTotal > before or sk.needsFrame(window)
+    check abs(renderState.getProgress() - 0.01) < 0.001
+    check renderState.getRedrawTotal() > before or sk.needsFrame(window)
 
 suite "Merged app - panel layout":
 
@@ -120,16 +154,16 @@ suite "Merged app - panel layout":
     pump(5)
 
   test "panel layout is intact under the menu bar":
-    check rootArea != nil
-    check rootArea.areas.len == 2
-    check rootArea.layout == Vertical
-    check rootArea.split == 0.20'f32
-    check rootArea.areas[0].panels.len == 2
-    check rootArea.areas[1].areas.len == 2
+    check renderState.getRootArea() != nil
+    check renderState.getRootArea().areas.len == 2
+    check renderState.getRootArea().layout == Vertical
+    check renderState.getRootArea().split == 0.20'f32
+    check renderState.getRootArea().areas[0].panels.len == 2
+    check renderState.getRootArea().areas[1].areas.len == 2
 
   test "panel content still renders after merging":
     let title = sk.semantic.root.findByText("This is the content of " &
-      rootArea.areas[0].panels[0].name)
+      renderState.getRootArea().areas[0].panels[0].name)
     check title != nil
 
 suite "Merged app - menu bar":
@@ -141,9 +175,9 @@ suite "Merged app - menu bar":
   test "clicking File opens it and choosing Open records the action":
     # Open File, then choose "Open" (first popup item).
     clickMenuItem("File", 0)
-    check menuActionLog.len > 0
-    check menuActionLog[^1] == "File/Open"
-    check menuCounts["File/Open"] == 1
+    check renderState.getMenuActionLog().len > 0
+    check renderState.getMenuActionLog()[^1] == "File/Open"
+    check renderState.getMenuCounts()["File/Open"] == 1
 
   test "each top-level menu is clickable and records its first item":
     let cases = [
@@ -156,9 +190,9 @@ suite "Merged app - menu bar":
       resetState()
       pump(5)
       clickMenuItem(label, 0)
-      check menuActionLog.len > 0
-      check menuActionLog[^1] == action
-      check menuCounts[action] == 1
+      check renderState.getMenuActionLog().len > 0
+      check renderState.getMenuActionLog()[^1] == action
+      check renderState.getMenuCounts()[action] == 1
 
   test "submenu items are reachable and recorded":
     # File > Open Recent (submenu) > File 2. The submenu opens to the right of
@@ -178,15 +212,15 @@ suite "Merged app - menu bar":
     # Scan row 1 (File 2) across columns in this single open state.
     var found = false
     for col in [0, 60, 120, 180, 240]:
-      menuActionLog.setLen(0)
+      renderState.getMenuActionLog().setLen(0)
       clickAt(int(subX0 + col.float32),
         int(file.popupY + sk.theme.menuPadding.float32 + 1.0 * file.rowH + file.rowH / 2 +
           1.0 * file.rowH + file.rowH / 2))
-      if menuActionLog.len > 0 and menuActionLog[^1] == target:
+      if renderState.getMenuActionLog().len > 0 and renderState.getMenuActionLog()[^1] == target:
         found = true
         break
     check found
-    check menuCounts[target] == 1
+    check renderState.getMenuCounts()[target] == 1
 
 suite "Merged app - panels":
 
@@ -195,7 +229,7 @@ suite "Merged app - panels":
     pump(5)
 
   test "clicking a tab selects that panel":
-    let left = rootArea.areas[0]
+    let left = renderState.getRootArea().areas[0]
     check left.panels.len == 2
     let original = left.selectedPanelNum
     # Tabs are semantic nodes, so clickText works on them.
@@ -212,12 +246,12 @@ suite "Merged app - panels":
     window.onFrame()
     window.releaseButton(KeyR)
     window.onFrame()
-    check rootArea != nil
+    check renderState.getRootArea() != nil
     # The rebuilt tree must be structurally valid and non-empty.
-    check rootArea.areas.len == 2
-    check rootArea.areas[1].areas.len == 2
+    check renderState.getRootArea().areas.len == 2
+    check renderState.getRootArea().areas[1].areas.len == 2
     proc countPanels(a: Area): int =
       result = a.panels.len
       for sub in a.areas:
         result += countPanels(sub)
-    check countPanels(rootArea) > 0
+    check countPanels(renderState.getRootArea()) > 0

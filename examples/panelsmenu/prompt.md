@@ -1,10 +1,7 @@
-/openspec-explore:skill
-
-i wanna merge three examples into one here.
- - ../panels
- - ../menu
- - ../eventbased
+/openspec-explore:skill 
 
 
-../panels has nice panels. add a menu like ../menu has over those panels. and make sure instead of drawing 30 fps or something, draw only on the events, like the 'eventbased' example.
+make render/redraw relevant state vars into single class with getters and setters. fields should be private. the code should use getters and setters. setters would schedule a redraw.
+
+
 

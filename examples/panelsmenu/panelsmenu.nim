@@ -63,6 +63,102 @@ type
     East
     West
 
+  RenderState = ref object
+    ## Encapsulates all render/redraw relevant state variables.
+    ## Fields are private; use getters/setters which schedule redraws.
+    rootArea: Area = nil
+    dragArea: Area = nil
+    dragPanel: Panel = nil
+    dropHighlight: Rect = rect(0, 0, 0, 0)
+    showDropHighlight: bool = false
+    maybeDragStartPos: Vec2 = vec2(0, 0)
+    maybeDragPanel: Panel = nil
+    progress: float32 = 0.0
+    menuActionLog: seq[string] = @[]
+    menuCounts: Table[string, int] = Table[string, int]()
+    redrawTotal: int = 0
+    redrawsThisSecond: int = 0
+    redrawSecondStart: float64 = 0.0
+
+# Getters
+proc getRootArea(rs: RenderState): Area = rs.rootArea
+proc getDragArea(rs: RenderState): Area = rs.dragArea
+proc getDragPanel(rs: RenderState): Panel = rs.dragPanel
+proc getDropHighlight(rs: RenderState): Rect = rs.dropHighlight
+proc getShowDropHighlight(rs: RenderState): bool = rs.showDropHighlight
+proc getMaybeDragStartPos(rs: RenderState): Vec2 = rs.maybeDragStartPos
+proc getMaybeDragPanel(rs: RenderState): Panel = rs.maybeDragPanel
+proc getProgress(rs: RenderState): float32 = rs.progress
+proc getMenuActionLog(rs: RenderState): var seq[string] = rs.menuActionLog
+proc getMenuCounts(rs: RenderState): var Table[string, int] = rs.menuCounts
+proc getRedrawTotal(rs: RenderState): int = rs.redrawTotal
+proc getRedrawsThisSecond(rs: RenderState): int = rs.redrawsThisSecond
+proc getRedrawSecondStart(rs: RenderState): float64 = rs.redrawSecondStart
+
+# Setters (schedule redraw only when the value changes)
+proc setRootArea(rs: RenderState, val: Area) =
+  if rs.rootArea != val:
+    rs.rootArea = val
+    sk.requestFrame()
+proc setDragArea(rs: RenderState, val: Area) =
+  if rs.dragArea != val:
+    rs.dragArea = val
+    sk.requestFrame()
+proc setDragPanel(rs: RenderState, val: Panel) =
+  if rs.dragPanel != val:
+    rs.dragPanel = val
+    sk.requestFrame()
+proc setDropHighlight(rs: RenderState, val: Rect) =
+  if rs.dropHighlight != val:
+    rs.dropHighlight = val
+    sk.requestFrame()
+proc setShowDropHighlight(rs: RenderState, val: bool) =
+  if rs.showDropHighlight != val:
+    rs.showDropHighlight = val
+    sk.requestFrame()
+proc setMaybeDragStartPos(rs: RenderState, val: Vec2) =
+  if rs.maybeDragStartPos != val:
+    rs.maybeDragStartPos = val
+    sk.requestFrame()
+proc setMaybeDragPanel(rs: RenderState, val: Panel) =
+  if rs.maybeDragPanel != val:
+    rs.maybeDragPanel = val
+    sk.requestFrame()
+proc setProgress(rs: RenderState, val: float32) =
+  if rs.progress != val:
+    rs.progress = val
+    sk.requestFrame()
+proc setMenuActionLog(rs: RenderState, val: seq[string]) =
+  if rs.menuActionLog != val:
+    rs.menuActionLog = val
+    sk.requestFrame()
+proc setMenuCounts(rs: RenderState, val: Table[string, int]) =
+  if rs.menuCounts != val:
+    rs.menuCounts = val
+    sk.requestFrame()
+proc setRedrawTotal(rs: RenderState, val: int) =
+  if rs.redrawTotal != val:
+    rs.redrawTotal = val
+proc setRedrawsThisSecond(rs: RenderState, val: int) =
+  if rs.redrawsThisSecond != val:
+    rs.redrawsThisSecond = val
+proc setRedrawSecondStart(rs: RenderState, val: float64) =
+  if rs.redrawSecondStart != val:
+    rs.redrawSecondStart = val
+
+# Additional helpers for mutable state updates
+proc addMenuActionLog(rs: RenderState, action: string) = rs.menuActionLog.add(action); sk.requestFrame()
+proc incrementMenuCount(rs: RenderState, action: string) = 
+  rs.menuCounts.mgetOrPut(action, 0) += 1
+  sk.requestFrame()
+proc noteRedrawInternal(rs: RenderState) =
+  let now = epochTime()
+  if now - rs.redrawSecondStart >= 1.0:
+    rs.redrawsThisSecond = 0
+    rs.redrawSecondStart = now
+  inc rs.redrawTotal
+  inc rs.redrawsThisSecond
+
 const
   AreaHeaderHeight = 32.0
   AreaMargin = 6.0
@@ -73,32 +169,24 @@ const
 # popup layer so they paint above the panels.
 # -------------------------------------------------------------------------
 var
-  rootArea: Area
-  dragArea: Area # For resizing splits
-  dragPanel: Panel # For moving panels
-  dropHighlight: Rect
-  showDropHighlight: bool
+  renderState = RenderState()
 
-  maybeDragStartPos: Vec2
-  maybeDragPanel: Panel
+renderState.redrawSecondStart = epochTime()
 
-  progress = 0.0
-
-  menuActionLog: seq[string]
-  menuCounts = {
-    "File/Open": 0, "File/Save": 0, "File/Close": 0,
-    "Edit/Cut": 0, "Edit/Copy": 0, "Edit/Paste": 0,
-    "View/Fullscreen": 0, "View/Windowed": 0, "View/Maximized": 0,
-    "Help/About": 0
-  }.toTable
+# Initialize menuCounts with the expected action keys.
+renderState.menuCounts = {
+  "File/Open": 0, "File/Save": 0, "File/Close": 0,
+  "Edit/Cut": 0, "Edit/Copy": 0, "Edit/Paste": 0,
+  "View/Fullscreen": 0, "View/Windowed": 0, "View/Maximized": 0,
+  "Help/About": 0
+}.toTable
 
 proc runMenuAction(label: string) =
   # Menu items are labeled "Display text|Action id"; log the action id.
   let bar = label.find('|')
   let action = if bar >= 0: label[bar + 1 .. ^1] else: label
-  menuActionLog.add(action)
-  menuCounts.mgetOrPut(action, 0) += 1
-  sk.requestFrame()
+  renderState.addMenuActionLog(action)
+  renderState.incrementMenuCount(action)
 
 proc drawMenuBar() =
   ui:
@@ -148,11 +236,11 @@ proc drawMenuHud() =
     layout TopToBottom
     itemSpacing 2
     text "menu action count":
-      characters &"menu actions: {menuActionLog.len}"
+      characters &"menu actions: {renderState.getMenuActionLog().len}"
     text "menu last action":
-      characters (if menuActionLog.len > 0: menuActionLog[^1] else: "-")
+      characters (if renderState.getMenuActionLog().len > 0: renderState.getMenuActionLog()[^1] else: "-")
     text "menu counts":
-      characters $menuCounts
+      characters $renderState.getMenuCounts()
     text "frame time":
       characters &"frame time: {ms:>7.3f}ms"
 
@@ -344,33 +432,33 @@ proc scan*(area: Area): (Area, AreaScan, Rect) =
 
       targetArea = area
 
-  visit(rootArea)
+  visit(renderState.getRootArea())
   return (targetArea, areaScan, resRect)
 
 proc initRootArea() =
   ## Initialize the root area with default panels.
   randomize()
-  rootArea = Area()
-  rootArea.split(Vertical)
-  rootArea.split = 0.20
+  renderState.setRootArea(Area())
+  renderState.getRootArea().split(Vertical)
+  renderState.getRootArea().split = 0.20
 
-  rootArea.areas[0].addPanel("Super Panel 1")
-  rootArea.areas[0].addPanel("Cool Panel 2")
+  renderState.getRootArea().areas[0].addPanel("Super Panel 1")
+  renderState.getRootArea().areas[0].addPanel("Cool Panel 2")
 
-  rootArea.areas[1].split(Horizontal)
-  rootArea.areas[1].split = 0.5
+  renderState.getRootArea().areas[1].split(Horizontal)
+  renderState.getRootArea().areas[1].split = 0.5
 
-  rootArea.areas[1].areas[0].addPanel("Nice Panel 3")
-  rootArea.areas[1].areas[0].addPanel("The Other Panel 4")
-  rootArea.areas[1].areas[0].addPanel("Panel 5")
+  renderState.getRootArea().areas[1].areas[0].addPanel("Nice Panel 3")
+  renderState.getRootArea().areas[1].areas[0].addPanel("The Other Panel 4")
+  renderState.getRootArea().areas[1].areas[0].addPanel("Panel 5")
 
-  rootArea.areas[1].areas[1].addPanel("World Class Panel 6")
-  rootArea.areas[1].areas[1].addPanel("FUN Panel 7")
-  rootArea.areas[1].areas[1].addPanel("Amazing Panel 8")
+  renderState.getRootArea().areas[1].areas[1].addPanel("World Class Panel 6")
+  renderState.getRootArea().areas[1].areas[1].addPanel("FUN Panel 7")
+  renderState.getRootArea().areas[1].areas[1].addPanel("Amazing Panel 8")
 
 proc regenerate() =
   ## Regenerate the panel layout randomly.
-  rootArea = Area()
+  renderState.setRootArea(Area())
 
   var panelNum = 1
   proc iterate(area: Area, depth: int) =
@@ -388,7 +476,7 @@ proc regenerate() =
       for i in 0 ..< rand(1 .. 3):
         area.addPanel("Panel " & $panelNum)
         panelNum += 1
-  iterate(rootArea, 0)
+  iterate(renderState.getRootArea(), 0)
 
 initRootArea()
 
@@ -405,10 +493,10 @@ proc drawAreaRecursive(area: Area, r: Rect) =
       # Handle split resizing
       let splitRect = rect(r.x, r.y + splitPos - 2, r.w, 4)
 
-      if dragArea == nil and sk.mousePos.overlaps(splitRect):
+      if renderState.getDragArea() == nil and sk.mousePos.overlaps(splitRect):
         sk.cursor = Cursor(kind: ResizeUpDownCursor)
         if window.buttonPressed[MouseLeft]:
-          dragArea = area
+          renderState.setDragArea(area)
 
       let r1 = rect(r.x, r.y, r.w, splitPos - m)
       let r2 = rect(r.x, r.y + splitPos + m, r.w, r.h - splitPos - m)
@@ -421,10 +509,10 @@ proc drawAreaRecursive(area: Area, r: Rect) =
 
       let splitRect = rect(r.x + splitPos - 2, r.y, 4, r.h)
 
-      if dragArea == nil and sk.mousePos.overlaps(splitRect):
+      if renderState.getDragArea() == nil and sk.mousePos.overlaps(splitRect):
         sk.cursor = Cursor(kind: ResizeLeftRightCursor)
         if window.buttonPressed[MouseLeft]:
-          dragArea = area
+          renderState.setDragArea(area)
 
       let r1 = rect(r.x, r.y, splitPos - m, r.h)
       let r2 = rect(r.x + splitPos + m, r.y, r.w - splitPos - m, r.h)
@@ -458,21 +546,21 @@ proc drawAreaRecursive(area: Area, r: Rect) =
         if window.buttonPressed[MouseLeft]:
           area.selectedPanelNum = i
           # Only start dragging if the mouse moves 10 pixels or more.
-          maybeDragStartPos = sk.mousePos
-          maybeDragPanel = panel
-        elif window.buttonDown[MouseLeft] and dragPanel == panel:
+          renderState.setMaybeDragStartPos(sk.mousePos)
+          renderState.setMaybeDragPanel(panel)
+        elif window.buttonDown[MouseLeft] and renderState.getDragPanel() == panel:
           # Dragging has started.
           discard
 
       if window.buttonDown[MouseLeft]:
-        if maybeDragPanel != nil and
-          (maybeDragStartPos - sk.mousePos).length() > 10:
-            dragPanel = maybeDragPanel
-            maybeDragStartPos = vec2(0, 0)
-            maybeDragPanel = nil
+        if renderState.getMaybeDragPanel() != nil and
+          (renderState.getMaybeDragStartPos() - sk.mousePos).length() > 10:
+          renderState.setDragPanel(renderState.getMaybeDragPanel())
+          renderState.setMaybeDragStartPos(vec2(0, 0))
+          renderState.setMaybeDragPanel(nil)
       else:
-        maybeDragStartPos = vec2(0, 0)
-        maybeDragPanel = nil
+        renderState.setMaybeDragStartPos(vec2(0, 0))
+        renderState.setMaybeDragPanel(nil)
 
       rectangle "panel.tab:" & $cast[uint](panel):
         box tabRect.x, tabRect.y, tabRect.w, tabRect.h
@@ -510,19 +598,8 @@ proc drawAreaRecursive(area: Area, r: Rect) =
         text "panel.line:" & $cast[uint](activePanel) & ":" & $i:
           characters &"Scrollable line {i} for " & activePanel.name
 
-# Redraw counters: total and per second, like ../eventbased. In OnDemandRender
-# mode they only grow when a frame is actually drawn.
-var redrawTotal = 0
-var redrawsThisSecond = 0
-var redrawSecondStart = epochTime()
-
 proc noteRedraw() =
-  let now = epochTime()
-  if now - redrawSecondStart >= 1.0:
-    redrawsThisSecond = 0
-    redrawSecondStart = now
-  inc redrawTotal
-  inc redrawsThisSecond
+  renderState.noteRedrawInternal()
 
 proc drawStats() =
   let ms = sk.avgFrameTime * 1000
@@ -531,7 +608,7 @@ proc drawStats() =
     characters &"frame time: {ms:>7.3f}ms"
   text "redraw stats":
     box sk.size.x - 250, 44, 230, 22
-    characters &"redraws total: {$redrawTotal}  ({$redrawsThisSecond}/s)"
+    characters &"redraws total: {$renderState.getRedrawTotal()}  ({$renderState.getRedrawsThisSecond()}/s)"
 
 # Async event: like ../eventbased, an out-of-band event advances progress and
 # asks for a redraw, so a frame is drawn when the event happens - not on a
@@ -551,9 +628,9 @@ proc sleepMicros(us: int64) =
 
 proc asyncEvent() =
   sleepMicros(rand(1'i64 .. 1000'i64))
-  progress += 0.01
-  if progress > 100.0:
-    progress = 0.0
+  renderState.setProgress(renderState.getProgress() + 0.01)
+  if renderState.getProgress() > 100.0:
+    renderState.setProgress(0.0)
   sk.requestFrame()
 
 var nextAsyncEvent = epochTime() + 0.1
@@ -570,74 +647,74 @@ proc windowOnFrame() =
   sk.cursor = Cursor(kind: ArrowCursor)
 
   # Update dragging split if active.
-  if dragArea != nil:
+  if renderState.getDragArea() != nil:
     if not window.buttonDown[MouseLeft]:
-      dragArea = nil
+      renderState.setDragArea(nil)
     else:
-      if dragArea.layout == Horizontal:
+      if renderState.getDragArea().layout == Horizontal:
         sk.cursor = Cursor(kind: ResizeUpDownCursor)
-        dragArea.split = (sk.mousePos.y - dragArea.rect.y) / dragArea.rect.h
+        renderState.getDragArea().split = (sk.mousePos.y - renderState.getDragArea().rect.y) / renderState.getDragArea().rect.h
       else:
         sk.cursor = Cursor(kind: ResizeLeftRightCursor)
-        dragArea.split = (sk.mousePos.x - dragArea.rect.x) / dragArea.rect.w
-      dragArea.split = clamp(dragArea.split, 0.1, 0.9)
+        renderState.getDragArea().split = (sk.mousePos.x - renderState.getDragArea().rect.x) / renderState.getDragArea().rect.w
+      renderState.getDragArea().split = clamp(renderState.getDragArea().split, 0.1, 0.9)
 
   # Update dragging panel if active.
-  showDropHighlight = false
-  if dragPanel != nil:
+  renderState.setShowDropHighlight(false)
+  if renderState.getDragPanel() != nil:
     if not window.buttonDown[MouseLeft]:
       # Drop
-      let (targetArea, areaScan, _) = rootArea.scan()
+      let (targetArea, areaScan, _) = renderState.getRootArea().scan()
       if targetArea != nil:
         case areaScan:
           of Header:
             let (idx, _) = targetArea.getTabInsertInfo(sk.mousePos)
-            targetArea.insertPanel(dragPanel, idx)
+            targetArea.insertPanel(renderState.getDragPanel(), idx)
           of Body:
-            targetArea.movePanel(dragPanel)
+            targetArea.movePanel(renderState.getDragPanel())
           of North:
             targetArea.split(Horizontal)
-            targetArea.areas[0].movePanel(dragPanel)
+            targetArea.areas[0].movePanel(renderState.getDragPanel())
             targetArea.areas[1].movePanels(targetArea.panels)
           of South:
             targetArea.split(Horizontal)
-            targetArea.areas[1].movePanel(dragPanel)
+            targetArea.areas[1].movePanel(renderState.getDragPanel())
             targetArea.areas[0].movePanels(targetArea.panels)
           of East:
             targetArea.split(Vertical)
-            targetArea.areas[1].movePanel(dragPanel)
+            targetArea.areas[1].movePanel(renderState.getDragPanel())
             targetArea.areas[0].movePanels(targetArea.panels)
           of West:
             targetArea.split(Vertical)
-            targetArea.areas[0].movePanel(dragPanel)
+            targetArea.areas[0].movePanel(renderState.getDragPanel())
             targetArea.areas[1].movePanels(targetArea.panels)
 
-        rootArea.removeBlankAreas()
-      dragPanel = nil
+        renderState.getRootArea().removeBlankAreas()
+      renderState.setDragPanel(nil)
     else:
       # Continue dragging and show highlight.
-      let (targetArea, areaScan, rect) = rootArea.scan()
-      dropHighlight = rect
-      showDropHighlight = true
+      let (targetArea, areaScan, rect) = renderState.getRootArea().scan()
+      renderState.setDropHighlight(rect)
+      renderState.setShowDropHighlight(true)
 
       if targetArea != nil and areaScan == Header:
         let (_, highlightRect) = targetArea.getTabInsertInfo(sk.mousePos)
-        dropHighlight = highlightRect
+        renderState.setDropHighlight(highlightRect)
 
   ui:
     # Menu bar over the panels: draws in the header band, above the layout.
     drawMenuBar()
 
     # Panels take the rest of the window, below the header band.
-    drawAreaRecursive(rootArea, rect(0, sk.theme.headerHeight.float32, sk.size.x, sk.size.y - sk.theme.headerHeight.float32))
+    drawAreaRecursive(renderState.getRootArea(), rect(0, sk.theme.headerHeight.float32, sk.size.x, sk.size.y - sk.theme.headerHeight.float32))
 
     # Draw drop highlight and ghost when dragging a panel.
-    if showDropHighlight and dragPanel != nil:
+    if renderState.getShowDropHighlight() and renderState.getDragPanel() != nil:
       rectangle "drop highlight":
-        box dropHighlight.x, dropHighlight.y, dropHighlight.w, dropHighlight.h
+        box renderState.getDropHighlight().x, renderState.getDropHighlight().y, renderState.getDropHighlight().w, renderState.getDropHighlight().h
         tint rgbx(255, 255, 0, 100)
 
-      let label = dragPanel.name
+      let label = renderState.getDragPanel().name
       let textSize = sk.getTextSize("Default", label)
       let ghostPos = sk.mousePos + vec2(10, 10)
       rectangle "drag ghost":
