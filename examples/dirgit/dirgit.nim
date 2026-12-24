@@ -283,19 +283,21 @@ proc renderTreePane(sk: Silky, window: Window, root: RepoNode, title: string, is
       renderTreeNode(sk, window, child, title, isStagedPane, 0)
 
 # ---------------------------------------------------------------------------
-# Action bar rendering.
+# Action bar rendering (moved to bottom).
 # ---------------------------------------------------------------------------
 proc renderActionBar(sk: Silky, window: Window) =
   group("action-bar"):
-    button("refresh"):
-      box(0, 0, 80, 24)
-      characters("Refresh (F5)")
-      if sk.nodeInteraction(current).isReleased(window):
-        sk.requestFrame()
+    box(0, sk.size.y - 40, sk.size.x, 40)
+    group(vec2(0, 0), LeftToRight):
+      button("refresh"):
+        box(0, 0, 80, 24)
+        characters("Refresh (F5)")
+        if sk.nodeInteraction(current).isReleased(window):
+          sk.requestFrame()
 
-    text("poll-info"):
-      characters("Poll: " & $config.pollInterval & "s")
-      font("Default")
+      text("poll-info"):
+        characters("Poll: " & $config.pollInterval & "s")
+        font("Default")
 
 # ---------------------------------------------------------------------------
 # Frame callback.
@@ -359,11 +361,11 @@ proc frameProc() =
         menuItem "About":
           echo "dirgit - Directory-based Git GUI"
 
-    renderActionBar(sk, window)
-
     group("main-content"):
       renderTreePane(sk, window, stagedTree, "Staged", true)
       renderTreePane(sk, window, unstagedTree, "Unstaged", false)
+
+    renderActionBar(sk, window)
 
   sk.endUi()
   window.swapBuffers()
