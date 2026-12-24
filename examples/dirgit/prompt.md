@@ -1,1 +1,0 @@
-i see a refresh button. but the button occludes menu. move the button to the bottom.

@@ -1,3 +1,9 @@
+openspec/
+.kilom/
+.kilo/
+prompt*
+
+
 # ignore files with no extention:
 *
 !*/

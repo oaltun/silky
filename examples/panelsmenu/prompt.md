@@ -1,7 +1,3 @@
 /openspec-explore:skill 
 
-
-make render/redraw relevant state vars into single class with getters and setters. fields should be private. the code should use getters and setters. setters would schedule a redraw.
-
-
-
+add a bottom status bar. in it right aligned, put a zoom control. currently app zoom is too far away for me. i should be able to zoom in / out to see things better.
