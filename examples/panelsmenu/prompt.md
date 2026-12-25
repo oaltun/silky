@@ -1,3 +1,11 @@
 /openspec-explore:skill 
 
-add a bottom status bar. in it right aligned, put a zoom control. currently app zoom is too far away for me. i should be able to zoom in / out to see things better.
+add a bottom status bar. in status bar, right aligned, put a zoom control. i should be able to zoom in / out using mouse. currently ctrl++ / ctrl-- works. but i want to use mouse to zoom in / out.
+
+make sure new status bar does not occlude existing content.
+
+do tdd:
+    - add a failing test: red
+    - fix the code so that test passes: green
+    - refactor the code: yellow
+    - repeat
