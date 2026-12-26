@@ -163,6 +163,7 @@ const
   AreaHeaderHeight = 32.0
   AreaMargin = 6.0
   BackgroundColor = parseHtmlColor("#222222").rgbx
+  StatusBarHeight = 24.0
 
 # -------------------------------------------------------------------------
 # Menu bar: File/Edit/View/Help, like ../menu. Open menus live in their own
@@ -701,12 +702,50 @@ proc windowOnFrame() =
         let (_, highlightRect) = targetArea.getTabInsertInfo(sk.mousePos)
         renderState.setDropHighlight(highlightRect)
 
+  # Draw the status bar at the bottom (right-aligned zoom buttons).
+  ui:
+    # Status bar background
+    rectangle "status.bar.bg":
+      box 0, sk.size.y - StatusBarHeight, sk.size.x, StatusBarHeight
+      tint rgbx(40, 40, 40, 255)
+
+    # Zoom buttons (right aligned)
+    let zoomBtnW = 80.0'f
+    let zoomBtnH = StatusBarHeight
+    let zoomBtnGap = 8.0'f
+    let totalWidth = zoomBtnW * 2 + zoomBtnGap
+    let startX = sk.size.x - totalWidth
+
+    # Zoom Out button
+    let zoomOutRect = rect(startX, sk.size.y - StatusBarHeight, zoomBtnW, zoomBtnH)
+    rectangle "zoom.out.btn":
+      box zoomOutRect
+      tint rgbx(80, 80, 80, 255)
+    if sk.interact(zoomOutRect, true).isReleased(window):
+      sk.uiScale = max(sk.uiScale - 0.25'f, 0.25'f)
+    text "zoom.out.text":
+      box startX + 8, sk.size.y - StatusBarHeight + 4, zoomBtnW - 16, zoomBtnH - 8
+      characters "Zoom Out"
+      tint "#ffffff"
+
+    # Zoom In button
+    let zoomInRect = rect(startX + zoomBtnW + zoomBtnGap, sk.size.y - StatusBarHeight, zoomBtnW, zoomBtnH)
+    rectangle "zoom.in.btn":
+      box zoomInRect
+      tint rgbx(80, 80, 80, 255)
+    if sk.interact(zoomInRect, true).isReleased(window):
+      sk.uiScale = min(sk.uiScale + 0.25'f, 4.0'f)
+    text "zoom.in.text":
+      box startX + zoomBtnW + zoomBtnGap + 8, sk.size.y - StatusBarHeight + 4, zoomBtnW - 16, zoomBtnH - 8
+      characters "Zoom In"
+      tint "#ffffff"
+
+  # Panels take the rest of the window, below the header band and status bar.
   ui:
     # Menu bar over the panels: draws in the header band, above the layout.
     drawMenuBar()
 
-    # Panels take the rest of the window, below the header band.
-    drawAreaRecursive(renderState.getRootArea(), rect(0, sk.theme.headerHeight.float32, sk.size.x, sk.size.y - sk.theme.headerHeight.float32))
+    drawAreaRecursive(renderState.getRootArea(), rect(0, sk.theme.headerHeight.float32, sk.size.x, sk.size.y - sk.theme.headerHeight.float32 - StatusBarHeight))
 
     # Draw drop highlight and ghost when dragging a panel.
     if renderState.getShowDropHighlight() and renderState.getDragPanel() != nil:

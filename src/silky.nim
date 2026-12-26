@@ -1,4 +1,6 @@
-import std/[tables]
+import
+  std/[tables],
+  vmath
 from silky/common import SilkyError
 export SilkyError
 
@@ -33,12 +35,14 @@ else:
 
 proc handleZoom*(sk: Silky, window: Window) =
   ## Handles Ctrl or Command with plus and minus before beginUi.
-  if not (window.buttonDown[KeyLeftControl] or
+  if window.buttonDown[KeyLeftControl] or
     window.buttonDown[KeyRightControl] or
     window.buttonDown[KeyLeftSuper] or
-    window.buttonDown[KeyRightSuper]):
-      return
-  if window.buttonPressed[KeyEqual] or window.buttonPressed[NumpadAdd]:
-    sk.uiScale = min(sk.uiScale + 0.25'f, 4.0'f)
-  elif window.buttonPressed[KeyMinus] or window.buttonPressed[NumpadSubtract]:
-    sk.uiScale = max(sk.uiScale - 0.25'f, 0.25'f)
+    window.buttonDown[KeyRightSuper]:
+      if window.buttonPressed[KeyEqual] or window.buttonPressed[NumpadAdd]:
+        sk.uiScale = min(sk.uiScale + 0.25'f, 4.0'f)
+      elif window.buttonPressed[KeyMinus] or window.buttonPressed[NumpadSubtract]:
+        sk.uiScale = max(sk.uiScale - 0.25'f, 0.25'f)
+  if window.scrollDelta.y != 0:
+    let delta = if window.scrollDelta.y > 0: 0.25'f else: -0.25'f
+    sk.uiScale = clamp(sk.uiScale + delta, 0.25'f, 4.0'f)
